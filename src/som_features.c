@@ -39,6 +39,29 @@ static int g_flash_action,g_flash_frames; /* func-button press animation */
 static int g_flash_menu_mode=-1,g_flash_menu_idx=-1,g_flash_menu_frames;
 
 __attribute__((weak)) void SomHaptic(int strength){(void)strength;}
+/* Documents dir on iOS (strong symbol in ios/ManaHaptics.m); NULL elsewhere. */
+__attribute__((weak)) const char *SomDocumentsDir(void){return NULL;}
+
+/* SNES.log: rewritten (truncated) every boot in Documents, every line
+ * flushed immediately so the last line before a crash names the stage.
+ * Desktop falls back to the pref path. */
+static FILE *g_log; static long g_log_frame;
+static void som_log_open(void){
+  if(g_log)return;
+  char path[1024];
+  const char *docs=SomDocumentsDir();
+  if(docs&&*docs)snprintf(path,sizeof path,"%s/SNES.log",docs);
+  else{ char *p=SDL_GetPrefPath("SecretOfMana","SNESRecomp");
+    if(p){snprintf(path,sizeof path,"%sSNES.log",p);SDL_free(p);}
+    else snprintf(path,sizeof path,"SNES.log"); }
+  g_log=fopen(path,"w");
+}
+static void som_log(const char *stage){
+  if(!g_log)som_log_open();
+  if(!g_log)return;
+  fprintf(g_log,"[frame %ld] %s\n",g_log_frame,stage);
+  fflush(g_log);
+}
 
 bool SomSidebarEnabled(void){
 #if defined(__APPLE__) && defined(__IPHONE_OS_VERSION_MIN_REQUIRED)
@@ -82,6 +105,13 @@ static void env_overrides(void){
     g_pos[G_L][1]=6;g_pos[G_R][1]=6;g_pos[G_SELECT][1]=-8;g_pos[G_START][1]=-8; }
 }
 void SomFeaturesInit(void){
+  som_log_open();
+  som_log("boot: Secret of Mana SNES iOS port");
+#ifdef SNES_GAME_VERSION
+  { char b[128]; snprintf(b,sizeof b,"version %s",SNES_GAME_VERSION); som_log(b); }
+#endif
+  som_log("expected ROM: USA HiROM CRC32 d0176b24 SHA256 4c15013131351e694e05f22e38bb1b3e4031dedac77ec75abecebe8520d82d5f");
+  som_log(SomSidebarEnabled()?"sidebar enabled":"sidebar disabled");
   for(int i=0;i<16;i++)g_pointers[i].id=-2;
   FILE *f=fopen(settings_path(),"r");
   if(f){ char line[128];
@@ -575,6 +605,13 @@ int SomHandleEvent(const SDL_Event *e){
   }
 }
 bool SomFrameBegin(uint32_t *inputs){
+  g_log_frame++;
+  if(g_log_frame==1)som_log("first frame simulated (title/intro)");
+  if(g_log_frame%600==0){ char b[96];
+    snprintf(b,sizeof b,"heartbeat frame %ld",g_log_frame); som_log(b); }
+  { static int prev_start; int st=(*inputs&0x0008)!=0;
+    if(st&&!prev_start)som_log("START pressed (title -> file select transition)");
+    prev_start=st; }
   if(g_flash_frames>0)g_flash_frames--;
   if(g_flash_menu_frames>0)g_flash_menu_frames--;
   /* Secret of Mana 3-player co-op: Super Multitap on controller port 2
@@ -583,7 +620,8 @@ bool SomFrameBegin(uint32_t *inputs){
    * touch seat P3 is published here, after the host pushed its seats. */
   static int tap_on;
   if(!tap_on){tap_on=1;RtlSetMultitap(1,1);
-    RtlSetPadConnected(0,1);RtlSetPadConnected(1,1);RtlSetPadConnected(2,1);}
+    RtlSetPadConnected(0,1);RtlSetPadConnected(1,1);RtlSetPadConnected(2,1);
+    som_log("multitap on port 2, 3 seats connected");}
   if(g_touch_bits[2])
     RtlSetPadState(2,(uint16_t)(RtlGetPadState(2)|g_touch_bits[2]));
   if(!SomSidebarEnabled())return true;
@@ -651,7 +689,7 @@ void SomFrameEnd(void){
       frame_count=0;
       uint32_t h=2166136261u;
       for(int i=0;i<g_sram_size;i++){h^=g_sram[i];h*=16777619u;}
-      if(h!=last_hash){last_hash=h;RtlTryWriteSram();}
+      if(h!=last_hash){last_hash=h;som_log("SRAM changed, flushing save.srm");RtlTryWriteSram();}
     }
   }
 }
@@ -1017,11 +1055,30 @@ int SomDrawHiresFrame(uint8_t *dst,size_t pitch,const SnesHiresField *field,
                       int fw,int fh,double alpha){
   (void)alpha;
   if(!SomSidebarEnabled()||!field||fh!=FH||fw<CW+40)return 0;
+  { static int logged; if(!logged){logged=1;
+    som_log("first hi-res Mode 5 frame (menu/file select) composing"); } }
+  /* Host contract: dst holds 2*fw physical dots per row and fh rows
+   * (thumbnail preview / capture surface), NOT 2*fh rows. Composing at
+   * scale 2 straight into dst wrote 448 rows into a 224-row surface and
+   * heap-corrupted the preview buffer on the first hi-res (Mode 5) menu
+   * frame -- the title/file-select crash. Compose into a temp at scale 2,
+   * then downsample row pairs into the contracted surface. */
+  static uint8_t *tmp; static size_t cap;
+  int tw=fw*2, th=FH*2;
+  size_t need=(size_t)tw*th*4;
+  if(need>cap){ uint8_t *nb=realloc(tmp,need); if(!nb)return 0; tmp=nb; cap=need; }
   g_hires_sub=field->sub_pixels;g_hires_pitch=field->sub_pitch;
   g_hires_lines=field->lines;
   g_field_pitch=field->main_pitch;
-  compose(dst,pitch,field->main_pixels,2,fw*2);
+  compose(tmp,(size_t)tw*4,field->main_pixels,2,tw);
   g_hires_sub=NULL;g_hires_lines=NULL;g_field_pitch=256*4;
+  for(int y=0;y<fh;y++){
+    const uint32_t *a=(const uint32_t*)(tmp+(size_t)(2*y)*tw*4);
+    const uint32_t *b=(const uint32_t*)(tmp+(size_t)(2*y+1)*tw*4);
+    uint32_t *row=(uint32_t*)(dst+(size_t)y*pitch);
+    for(int x=0;x<tw;x++)
+      row[x]=((a[x]&0x00fefefeu)>>1)+((b[x]&0x00fefefeu)>>1)+(a[x]&b[x]&0x00010101u);
+  }
   return 1;
 }
 /* High-resolution full-bleed presentation: surface matches the drawable
@@ -1032,6 +1089,8 @@ int SomPresentFrame(const uint8_t *field,int field_w,int field_h,
   (void)field_w;(void)field_h;
   if(!SomSidebarEnabled()||!field||!out_surface)return 0;
   if(g_ppu&&g_ppu->hiresBuffer&&PpuHiresFrame(g_ppu)){
+    { static int logged; if(!logged){logged=1;
+      som_log("present: hi-res field active"); } }
     g_hires_sub=g_ppu->hiresBuffer;g_hires_pitch=g_ppu->hiresPitch;
     g_hires_lines=g_ppu->hiresLines;
   }else{g_hires_sub=NULL;g_hires_lines=NULL;}

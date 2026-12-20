@@ -21,3 +21,4 @@ int SomHandleEvent(const union SDL_Event *event);
 bool SomFrameBegin(uint32_t *inputs);
 void SomFrameEnd(void);
 void SomHaptic(int strength); /* 1 button, 2 hit; iOS bridge / no-op elsewhere */
+const char *SomDocumentsDir(void); /* iOS Documents for SNES.log; NULL elsewhere */
