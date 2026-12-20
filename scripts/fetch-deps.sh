@@ -15,3 +15,14 @@ fetch() {
 }
 fetch snesrecomp https://github.com/RetroPortingToolKit/snesrecomp.git "$(pin snesrecomp)"
 fetch recomp-ui https://github.com/mstan/recomp-ui.git "$(pin recomp-ui)"
+
+# Title patch: Mana's main loop lives in the raster IRQ handler and
+# polls $4212 across many fields; interrupt runs must yield at the
+# slice deadline or the interpreter step cap bails mid-handler and
+# the guest derails into tile soup. Idempotent.
+if git -C snesrecomp apply --check ../patches/snesrecomp-interrupt-deadline.patch 2>/dev/null; then
+  git -C snesrecomp apply ../patches/snesrecomp-interrupt-deadline.patch
+  echo "applied snesrecomp-interrupt-deadline.patch"
+else
+  echo "snesrecomp-interrupt-deadline.patch already applied or not applicable"
+fi

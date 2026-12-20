@@ -1,0 +1,21 @@
+diff --git a/runner/src/snes/interp_bridge.c b/runner/src/snes/interp_bridge.c
+index d6a147f5..cc8adeb4 100644
+--- a/runner/src/snes/interp_bridge.c
++++ b/runner/src/snes/interp_bridge.c
+@@ -2532,7 +2532,15 @@ static int _interp_run_core(CpuState *cpu, uint32_t entry_pc24,
+             bridge_apu_flush(cpu);
+             return 1;
+         }
+-        if (auto_quiescent && s_lle_master_deadline &&
++        /* Secret of Mana runs its main loop inside the raster IRQ
++         * handler, polling $4212 across many fields before any RTI.
++         * A handler run that ignores the slice deadline monopolizes
++         * the bridge until the 2M step cap bails mid-handler and the
++         * guest derails (BRK, register garbage, tile soup). Yield at
++         * the deadline like a quiescent run; the driver resumes the
++         * handler PC next slice and its RTI still returns through
++         * the stacked frame. */
++        if ((auto_quiescent || stop_on_rti) && s_lle_master_deadline &&
+             cpu->master_cycles >= s_lle_master_deadline) {
+             lle_resume_set(pc_before, INTERP_RESUME_SITE_DEADLINE, in.sp);
+             sync_interp_to_cpu(&in,cpu);

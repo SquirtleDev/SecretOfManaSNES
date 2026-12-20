@@ -1100,6 +1100,19 @@ int SomPresentFrame(const uint8_t *field,int field_w,int field_h,
     g_hires_sub=g_ppu->hiresBuffer;g_hires_pitch=g_ppu->hiresPitch;
     g_hires_lines=g_ppu->hiresLines;
   }else{g_hires_sub=NULL;g_hires_lines=NULL;}
+  if(g_ppu){ /* PPU state transitions: names the frame a menu breaks */
+    int hl=0; for(int i=0;i<240;i++)hl+=g_ppu->hiresLines[i]!=0;
+    static unsigned last_state; static int last_hl=-1;
+    unsigned st=(unsigned)(g_ppu->bgmode&7)|
+      ((unsigned)g_ppu->screenEnabled[0]<<16)|((unsigned)g_ppu->screenEnabled[1]<<24);
+    if(st!=last_state||(hl>0)!=(last_hl>0)){ last_state=st; last_hl=hl;
+      char b[224]; snprintf(b,sizeof b,
+        "ppu: mode=%u inidisp=%02x screen=%02x/%02x hires_lines=%d tileadr=%04x bgxsc=%02x %02x %02x %02x",
+        g_ppu->bgmode&7,g_ppu->inidisp,g_ppu->screenEnabled[0],
+        g_ppu->screenEnabled[1],hl,g_ppu->bgTileAdr,
+        g_ppu->bgXsc[0],g_ppu->bgXsc[1],g_ppu->bgXsc[2],g_ppu->bgXsc[3]);
+      som_log(b); }
+  }
   int scale=3, w=FW*scale;
   if(drawable_w>0&&drawable_h>0){
     scale=(int)lround((double)drawable_h/FH);
