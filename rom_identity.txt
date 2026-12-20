@@ -1,0 +1,25 @@
+# ROM identity for Secret of Mana — the single source of truth.
+#
+# Read by the build (CMake generates snesrecomp_rom_identity.h from this
+# file), tools/regen.sh, and scripts/package_release.sh. A revision change
+# is made once, here.
+#
+# Format is `key = value`, one per line; `#` starts a comment. Digests are
+# of the bare headerless image. A 512-byte copier header (.smc) is stripped
+# by the host before verification, so headered and headerless copies of the
+# same dump both verify. MD5/SHA-1 are intentionally blank until the ROM is
+# supplied and hashed locally; CRC32 + SHA-256 below are the expected USA
+# identity and are what the build verifies.
+
+display_name    = Secret of Mana
+rom_file        = SecretOfMana.sfc
+expected_crc32  = d0176b24
+expected_md5    =
+expected_sha1   =
+expected_sha256 = 4c15013131351e694e05f22e38bb1b3e4031dedac77ec75abecebe8520d82d5f
+rom_size        = 2097152
+mapping         = hirom
+region          = USA
+# What a mod package's [[target]] game_id must name to apply to this title
+# (snesrecomp/docs/MOD_PACKAGES.md). Stable across revisions on purpose.
+game_id         = secretofmana-usa

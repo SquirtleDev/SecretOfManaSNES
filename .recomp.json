@@ -1,0 +1,1 @@
+{"$schema":"https://recomp.fyi/schema/v1.json","game":"Secret of Mana","original":{"crc32":"d0176b24","region":"USA","sha256":"4c15013131351e694e05f22e38bb1b3e4031dedac77ec75abecebe8520d82d5f"},"project":"SecretOfManaSNESRecomp","status":"exploring","system":"SNES","toolchain":"snesrecomp","type":"recomp"}
