@@ -990,9 +990,12 @@ static void compose(uint8_t *dst,size_t pitch,const uint8_t *field,int scale,int
     uint32_t *row=(uint32_t*)(dst+(size_t)y*pitch);
     for(int x=0;x<CW*scale;x++){
       int lx=x/scale;
-      /* Sample physical dots: 512 across the center when hi-res (even dot
-       * = sub screen, odd = main), else the plain 256 columns. */
-      int dot=lx*512/CW;
+      /* Sample physical dots per OUTPUT pixel, not per logical column:
+       * 512 hi-res dots squeezed through 299 logical samples skipped
+       * nearly half the columns and garbled every glyph (device tile
+       * soup). At present scale the center is CW*scale pixels wide, so
+       * map x across that full width; every dot is represented. */
+      int dot=x*512/(CW*scale);
       uint32_t c=(dot&1)?src[dot/2]:sub[dot/2];
       if(g_set.crt){
         unsigned r=(c>>16)&255,g=(c>>8)&255,b=c&255;
@@ -1056,7 +1059,10 @@ int SomDrawHiresFrame(uint8_t *dst,size_t pitch,const SnesHiresField *field,
   (void)alpha;
   if(!SomSidebarEnabled()||!field||fh!=FH||fw<CW+40)return 0;
   { static int logged; if(!logged){logged=1;
-    som_log("first hi-res Mode 5 frame (menu/file select) composing"); } }
+    som_log("first hi-res Mode 5 frame (menu/file select) composing");
+    char b[192]; snprintf(b,sizeof b,
+      "hires draw: fw=%d fh=%d dst_pitch=%zu main_pitch=%zu sub_pitch=%zu",
+      fw,fh,pitch,field->main_pitch,field->sub_pitch); som_log(b); } }
   /* Host contract: dst holds 2*fw physical dots per row and fh rows
    * (thumbnail preview / capture surface), NOT 2*fh rows. Composing at
    * scale 2 straight into dst wrote 448 rows into a 224-row surface and
@@ -1106,6 +1112,11 @@ int SomPresentFrame(const uint8_t *field,int field_w,int field_h,
   size_t need=(size_t)w*h*4;
   if(need>cap){ uint8_t *nb=realloc(buf,need); if(!nb)return 0; buf=nb; cap=need; }
   g_field_pitch=256*4;
+  { static int logged; if(!logged){logged=1;
+    char b[224]; snprintf(b,sizeof b,
+      "present: drawable=%dx%d scale=%d surface=%dx%d pitch=%zu hires_pitch=%zu",
+      drawable_w,drawable_h,scale,w,h,(size_t)w*4,g_hires_pitch);
+    som_log(b); } }
   compose(buf,(size_t)w*4,field,scale,w);
   g_hires_sub=NULL;g_hires_lines=NULL;
   out_surface->pixels=(const uint32_t*)buf;
